@@ -177,6 +177,8 @@ max_items_per_entity: 5
 show_bookmarks: true
 ```
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Development
 
 <details>
@@ -214,6 +216,8 @@ show_bookmarks: true
     This installs missing dependencies, builds the card, starts Home Assistant from `docker-compose.yml`, and on a fresh clone seeds `test/ha-config`, creates the test user and registers the card resource itself. The same suite runs in GitHub Actions on every pull request.
 
 </details>
+
+<!-- ha-marketplace:exclude-end -->
 
 ---
 
