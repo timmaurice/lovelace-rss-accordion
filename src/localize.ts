@@ -2,16 +2,16 @@ import { HomeAssistant } from './types';
 
 import de from './translation/de.json';
 import en from './translation/en.json';
-import fr from './translation/fr.json';
 import es from './translation/es.json';
 import eu from './translation/eu.json';
+import fr from './translation/fr.json';
 
 const translations = {
   de,
   en,
-  fr,
   es,
   eu,
+  fr,
 };
 
 interface TranslationObject {
