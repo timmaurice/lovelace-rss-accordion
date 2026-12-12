@@ -39,11 +39,13 @@ A custom Lovelace card for Home Assistant to display RSS feed items from a senso
 
 ## Localization
 
-The editor is available in the following languages:
+The card and its editor are available in the following languages:
 
+- Basque
 - English
-- German
 - French
+- German
+- Spanish
 
 <details>
 <summary>Contributing Translations</summary>
@@ -51,9 +53,10 @@ The editor is available in the following languages:
 If you would like to contribute a new translation:
 
 1.  Fork the repository on GitHub.
-2.  Copy the `src/translation/en.json` file and rename it to your language code (e.g., `es.json` for Spanish).
+2.  Copy the `src/translation/en.json` file and rename it to your language code (e.g., `it.json` for Italian).
 3.  Translate all the values in the new file.
-4.  Submit a pull request with your changes.
+4.  Register the language in `src/localize.ts`.
+5.  Submit a pull request with your changes.
 
 </details>
 
