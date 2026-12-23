@@ -1301,10 +1301,11 @@ export class RssAccordion extends LitElement implements LovelaceCard {
             <div class="header-badges">
               ${
                 this._config.show_bookmarks
-                  ? html`<span
+                  ? html`<button
+                      type="button"
                       class="bookmark-button"
-                      role="button"
-                      tabindex="0"
+                      aria-pressed=${isBookmarked ? 'true' : 'false'}
+                      aria-label=${localize(this.hass, 'component.rss-accordion.card.add_bookmark')}
                       title="${localize(
                         this.hass,
                         isBookmarked
@@ -1312,8 +1313,9 @@ export class RssAccordion extends LitElement implements LovelaceCard {
                           : 'component.rss-accordion.card.add_bookmark',
                       )}"
                       @click=${(e: Event) => this._toggleBookmark(e, item)}
-                      ><ha-icon icon=${isBookmarked ? 'mdi:star' : 'mdi:star-outline'}></ha-icon
-                    ></span>`
+                    >
+                      <ha-icon icon=${isBookmarked ? 'mdi:star' : 'mdi:star-outline'}></ha-icon>
+                    </button>`
                   : ''
               }
               ${

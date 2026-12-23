@@ -770,6 +770,28 @@ describe('RssAccordion', () => {
       expect(bookmarkIcon?.getAttribute('icon')).toBe('mdi:star');
     });
 
+    it('should offer the star as a real button with its state', async () => {
+      await element.updateComplete;
+      const star = element.shadowRoot!.querySelector<HTMLElement>('.bookmark-button')!;
+      expect(star.tagName).toBe('BUTTON');
+      expect(star.getAttribute('aria-pressed')).toBe('false');
+
+      star.click();
+      await element.updateComplete;
+      expect(star.getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('should tell the user when a bookmark could not be saved', async () => {
+      vi.mocked(StorageHelper.prototype.setBookmark).mockReturnValue(false);
+      const notified = vi.fn();
+      element.addEventListener('hass-notification', (ev) => notified((ev as CustomEvent).detail.message));
+      await element.updateComplete;
+
+      element.shadowRoot!.querySelector<HTMLElement>('.bookmark-button')!.click();
+
+      expect(notified).toHaveBeenCalledWith(expect.stringContaining('Could not save the bookmark'));
+    });
+
     it('should show a disabled filter button when there are no bookmarks, and enable it after bookmarking', async () => {
       await element.updateComplete;
       const filterButton = element.shadowRoot?.querySelector<HTMLButtonElement>('.bookmark-filter-button');
