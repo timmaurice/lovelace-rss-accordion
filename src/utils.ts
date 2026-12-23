@@ -140,7 +140,8 @@ export function formatDuration(seconds: number): string {
 export function hasReadableText(html: string | undefined): boolean {
   if (!html) return false;
   const text = html
-    .replace(/<[^>]*>/g, '')
+    // Quoted attribute values may contain a `>`.
+    .replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')
     .replace(/&(nbsp|hellip|#8230|#160);/gi, '')
     .replace(/[\s.…]+/g, '');
   return text.length > 0;

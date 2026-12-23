@@ -146,6 +146,7 @@ describe('hasReadableText', () => {
   it('should ignore tags, whitespace and ellipses', () => {
     expect(hasReadableText('<img src="a.jpg" />...')).toBe(false);
     expect(hasReadableText(' &hellip; … &nbsp;')).toBe(false);
+    expect(hasReadableText('<img alt="5 > 3" src="a.jpg">')).toBe(false);
     expect(hasReadableText(undefined)).toBe(false);
     expect(hasReadableText('<p>Hi</p>')).toBe(true);
   });

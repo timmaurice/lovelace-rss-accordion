@@ -1218,13 +1218,9 @@ export class RssAccordion extends LitElement implements LovelaceCard {
   }
 
   private _renderItem(item: FeedEntry): TemplateResult {
-    const imageUrl = this._getItemImage(item);
-    const content = this._getItemContent(item);
-    const showImage = this._config.show_item_image !== false && isSafeUrl(imageUrl as string | undefined, true);
-
-    // If a hero image is being displayed from the `item.image` field,
-    // strip all images from the summary to prevent duplicates.
-    const processedContent = showImage ? content.replace(/<img[^>]*>/gi, '') : content;
+    const showImage = this._config.show_item_image !== false && isSafeUrl(item.image, true);
+    // With a hero image from `item.image`, the summary's own images would show it twice.
+    const summary = sanitizeHtml(this._getItemContent(item), showImage);
 
     const publishedDate = itemDate(item);
     const formattedDate = publishedDate ? formatDate(publishedDate, this.hass) : '';
@@ -1324,7 +1320,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
             showImage
               ? html`<img
                   class="item-image"
-                  src="${imageUrl as string}"
+                  src="${item.image as string}"
                   alt="${title}"
                   style=${styleMap(imageStyles)}
                   @error=${this._onImageError}
@@ -1340,8 +1336,8 @@ export class RssAccordion extends LitElement implements LovelaceCard {
               : ''
           }
           ${
-            hasReadableText(processedContent) || /<img/i.test(processedContent)
-              ? html`<div class="item-summary" .innerHTML=${sanitizeHtml(processedContent)}></div>`
+            hasReadableText(summary) || /<img/i.test(summary)
+              ? html`<div class="item-summary" .innerHTML=${summary}></div>`
               : ''
           }
           ${
