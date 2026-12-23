@@ -160,6 +160,8 @@ export class RssAccordion extends LitElement implements LovelaceCard {
   private _latestOpened = false;
   private _storageHelper!: StorageHelper;
   private _refreshTimer?: number;
+  /** When Home Assistant last wrote each entity, as of this card's last turn to refresh it. */
+  private _lastReported = new Map<string, string | undefined>();
 
   public setConfig(config: RssAccordionConfig): void {
     if (!config || (!config.entity && (!config.entities || config.entities.length === 0))) {
@@ -274,7 +276,9 @@ export class RssAccordion extends LitElement implements LovelaceCard {
   private _startRefreshTimer(): void {
     this._stopRefreshTimer();
 
-    if (this._config && this._config.refresh_interval && this._config.refresh_interval > 0) {
+    this._lastReported.clear();
+
+    if (this.isConnected && this._config?.refresh_interval && this._config.refresh_interval > 0) {
       this._refreshTimer = window.setInterval(
         () => {
           this._refreshEntities();
@@ -292,22 +296,46 @@ export class RssAccordion extends LitElement implements LovelaceCard {
   }
 
   private async _refreshEntities(): Promise<void> {
-    if (!this.hass || !this._entities || this._entities.length === 0) {
-      return;
-    }
+    if (!this.hass || document.hidden) return;
 
-    // Call homeassistant.update_entity service for all configured entities
     try {
-      await Promise.all(
-        this._entities.map((entityId) =>
-          this.hass.callService('homeassistant', 'update_entity', {
-            entity_id: entityId,
-          }),
-        ),
-      );
+      await Promise.all(this._entities.map((entityId) => this._refreshEntity(entityId)));
     } catch (err) {
       console.error('Failed to refresh RSS feed entities:', err);
     }
+  }
+
+  /** Refreshes a feed, unless another screen or the integration itself did since this card's last turn. */
+  private async _refreshEntity(entityId: string): Promise<void> {
+    const seen = this._lastReported.get(entityId);
+    const reported = seen && (await this._fetchLastReported(entityId));
+    if (reported && reported !== seen) {
+      this._lastReported.set(entityId, reported);
+      return;
+    }
+    await this.hass.callService('homeassistant', 'update_entity', { entity_id: entityId });
+    this._lastReported.set(entityId, await this._fetchLastReported(entityId));
+  }
+
+  /**
+   * When Home Assistant last wrote an entity, also if nothing changed. It takes a template to
+   * read: such a write moves neither `last_updated` nor the answer of the states API.
+   */
+  private _fetchLastReported(entityId: string): Promise<string | undefined> {
+    return new Promise((resolve) => {
+      const subscription = this.hass.connection.subscribeMessage<{ result: string }>(
+        ({ result }) => {
+          resolve(result);
+          subscription.then((unsubscribe) => unsubscribe()).catch(() => undefined);
+        },
+        {
+          type: 'render_template',
+          template: '{{ states[entity_id].last_reported }}',
+          variables: { entity_id: entityId },
+        },
+      );
+      subscription.catch(() => resolve(undefined));
+    });
   }
 
   private _handleResize(): void {

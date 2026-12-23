@@ -1530,6 +1530,7 @@ describe('RssAccordion', () => {
   describe('auto-refresh', () => {
     beforeEach(() => {
       vi.useFakeTimers();
+      hass.connection = { subscribeMessage: async () => async () => {} };
     });
 
     afterEach(() => {
@@ -1579,6 +1580,58 @@ describe('RssAccordion', () => {
       // fast-forward 30 minutes
       vi.advanceTimersByTime(30 * 60 * 1000);
 
+      expect(callServiceSpy).not.toHaveBeenCalled();
+    });
+
+    describe('with several screens', () => {
+      const MINUTE = 60_000;
+      let reported: number;
+      let callService: ReturnType<typeof vi.fn>;
+
+      beforeEach(async () => {
+        reported = 0;
+        // Home Assistant stamps last_reported on every update, also one that changes nothing.
+        callService = vi.fn(async () => void reported++);
+        const unsubscribe = vi.fn(async () => {});
+        const subscribeMessage = vi.fn(async (callback: (message: { result: string }) => void) => {
+          void Promise.resolve().then(() => callback({ result: `stamp ${reported}` }));
+          return unsubscribe;
+        });
+        element.hass = { ...hass, callService, connection: { subscribeMessage } } as unknown as HomeAssistant;
+        element.setConfig({ ...config, refresh_interval: 30 });
+        await element.updateComplete;
+      });
+
+      it('should refresh on every turn while nobody else does', async () => {
+        await vi.advanceTimersByTimeAsync(90 * MINUTE);
+        expect(callService).toHaveBeenCalledTimes(3);
+      });
+
+      it('should skip a turn when the feed was refreshed since the last one', async () => {
+        await vi.advanceTimersByTimeAsync(30 * MINUTE);
+        reported++; // another screen
+        await vi.advanceTimersByTimeAsync(30 * MINUTE);
+        expect(callService).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(30 * MINUTE);
+        expect(callService).toHaveBeenCalledTimes(2);
+      });
+
+      it('should not refresh in a hidden tab', async () => {
+        const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+        await vi.advanceTimersByTimeAsync(30 * MINUTE);
+        expect(callService).not.toHaveBeenCalled();
+        hidden.mockRestore();
+      });
+    });
+
+    it('should not start the timer before the card is on the page', () => {
+      const callServiceSpy = vi.fn();
+      const detached = document.createElement('rss-accordion') as RssAccordion;
+      detached.hass = { ...hass, callService: callServiceSpy };
+      detached.setConfig({ ...config, refresh_interval: 30 });
+
+      vi.advanceTimersByTime(30 * 60 * 1000);
       expect(callServiceSpy).not.toHaveBeenCalled();
     });
 
