@@ -1,4 +1,4 @@
-import { HomeAssistant } from './types';
+import { FeedEntry, HassEntity, HomeAssistant, RssAccordionConfig } from './types';
 
 /**
  * Dispatches a custom event with an optional detail value.
@@ -104,6 +104,26 @@ export function compareItemsNewestFirst(a: Record<string, unknown>, b: Record<st
     return Number(aMissing) - Number(bMissing);
   }
   return tb - ta;
+}
+
+/**
+ * Reads an entity's feed entries, which sit in `entries`, `events` or `items` depending on the integration.
+ * @param stateObj The entity, if it exists.
+ * @returns The entries, or undefined when the entity has no such list.
+ */
+export function feedEntries(stateObj: HassEntity | undefined): FeedEntry[] | undefined {
+  const { entries, events, items } = stateObj?.attributes ?? {};
+  const list = entries || events || items;
+  return Array.isArray(list) ? list : undefined;
+}
+
+/**
+ * Which items a card opens by itself, honouring the legacy `initial_open`.
+ * @param config The card configuration.
+ * @returns The configured behavior, `none` by default.
+ */
+export function openBehavior(config: RssAccordionConfig): 'none' | 'latest' | 'all' {
+  return config.open_behavior || (config.initial_open ? 'latest' : 'none');
 }
 
 /**

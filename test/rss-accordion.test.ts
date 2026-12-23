@@ -3078,6 +3078,35 @@ describe('RssAccordion', () => {
       editor.remove();
     });
 
+    it('offers and keeps the audio options of a feed that lists its episodes in `items`', async () => {
+      hass.states['sensor.feed'] = {
+        entity_id: 'sensor.feed',
+        state: '1',
+        attributes: { items: [{ title: 'Episode 1', audio: 'https://example.com/e1.mp3' }] },
+      } as HassEntity;
+
+      for (const feed of [{ entity: 'sensor.feed' }, { entities: ['sensor.feed'] }]) {
+        const editor = await renderEditor({
+          type: 'custom:rss-accordion',
+          ...feed,
+          audio_target: 'media_player.kitchen',
+        });
+
+        const switches = [...editor.shadowRoot!.querySelectorAll<HTMLElement & { configValue?: string }>('ha-switch')];
+        expect(switches.some((s) => s.configValue === 'show_audio_player')).toBe(true);
+
+        let changed: RssAccordionConfig | undefined;
+        editor.addEventListener('config-changed', (ev) => {
+          changed = (ev as CustomEvent<{ config: RssAccordionConfig }>).detail.config;
+        });
+        editor
+          .shadowRoot!.querySelector('ha-entity-picker')!
+          .dispatchEvent(new CustomEvent('value-changed', { detail: { value: 'sensor.feed' } }));
+        expect(changed?.audio_target).toBe('media_player.kitchen');
+        editor.remove();
+      }
+    });
+
     it('offers and keeps the channel date when the channel carries only `updated`', async () => {
       // feedparser maps RSS lastBuildDate and the Atom feed date to `updated`.
       hass.states['sensor.feed'] = {

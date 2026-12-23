@@ -1,8 +1,8 @@
 import { LitElement, html, css, TemplateResult, unsafeCSS } from 'lit';
 import { property, state } from 'lit/decorators.js';
-import { HomeAssistant, LovelaceCardEditor, RssAccordionConfig, FeedEntry } from './types';
+import { HassEntity, HomeAssistant, LovelaceCardEditor, RssAccordionConfig } from './types';
 import { localize } from './localize';
-import { fireEvent, itemDate } from './utils';
+import { feedEntries, fireEvent, itemDate, openBehavior } from './utils';
 import editorStyles from './styles/editor.styles.scss';
 
 const EDITOR_ELEMENT_NAME = 'rss-accordion-editor';
@@ -13,6 +13,11 @@ interface ValueChangedEventTarget extends HTMLElement {
   checked?: boolean;
   type?: string;
   tagName: string;
+}
+
+/** Whether an entity's feed has episodes the card can play. */
+function entityHasAudio(stateObj: HassEntity | undefined): boolean {
+  return !!stateObj?.attributes.audio || !!feedEntries(stateObj)?.some((entry) => !!entry.audio);
 }
 
 export class RssAccordionEditor extends LitElement implements LovelaceCardEditor {
@@ -177,9 +182,7 @@ export class RssAccordionEditor extends LitElement implements LovelaceCardEditor
     }
 
     // Clean up audio player option if not applicable
-    const entries = (stateObj?.attributes.entries as FeedEntry[]) ?? [];
-    const hasAudio = !!(stateObj?.attributes.audio as string | undefined) || entries.some((entry) => !!entry.audio);
-    if (!hasAudio) {
+    if (!entityHasAudio(stateObj)) {
       delete newConfig.show_audio_player;
       delete newConfig.audio_target;
     }
@@ -213,15 +216,7 @@ export class RssAccordionEditor extends LitElement implements LovelaceCardEditor
 
     // Clean up audio player option if not applicable
     // Check if ANY entity has audio
-    let hasAudio = false;
-    for (const entityId of newEntities) {
-      const entityState = this.hass.states[entityId];
-      const entries = (entityState?.attributes.entries as FeedEntry[]) ?? [];
-      if (!!(entityState?.attributes.audio as string | undefined) || entries.some((entry) => !!entry.audio)) {
-        hasAudio = true;
-        break;
-      }
-    }
+    const hasAudio = newEntities.some((entityId) => entityHasAudio(this.hass.states[entityId]));
 
     if (!hasAudio) {
       delete newConfig.show_audio_player;
@@ -287,20 +282,12 @@ export class RssAccordionEditor extends LitElement implements LovelaceCardEditor
     const channelImage = channel?.image as string | undefined;
     const channelPublished = channel ? itemDate(channel) : undefined;
 
-    let hasAudio = false;
-    for (const entityId of entities) {
-      const entityState = this.hass.states[entityId];
-      const entries = (entityState?.attributes.entries as FeedEntry[]) ?? [];
-      if (!!(entityState?.attributes.audio as string | undefined) || entries.some((entry) => !!entry.audio)) {
-        hasAudio = true;
-        break;
-      }
-    }
-    const openBehavior = this._config.open_behavior || (this._config.initial_open ? 'latest' : 'none');
+    const hasAudio = entities.some((entityId) => entityHasAudio(this.hass.states[entityId]));
+    const behavior = openBehavior(this._config);
     const openBehaviorLabel =
-      openBehavior === 'all'
+      behavior === 'all'
         ? localize(this.hass, 'component.rss-accordion.editor.open_behavior_options.all')
-        : openBehavior === 'latest'
+        : behavior === 'latest'
           ? localize(this.hass, 'component.rss-accordion.editor.open_behavior_options.latest')
           : localize(this.hass, 'component.rss-accordion.editor.open_behavior_options.none');
 

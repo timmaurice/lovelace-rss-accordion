@@ -15,7 +15,16 @@ import {
 } from './types.js';
 import { localize } from './localize';
 import { isSafeUrl, sanitizeHtml } from './sanitize';
-import { compareItemsNewestFirst, formatDate, formatDuration, hasReadableText, itemDate, truncate } from './utils';
+import {
+  compareItemsNewestFirst,
+  feedEntries,
+  formatDate,
+  formatDuration,
+  hasReadableText,
+  itemDate,
+  openBehavior,
+  truncate,
+} from './utils';
 import { StorageHelper } from './storage-helper.js';
 import { PROGRESS_SAVE_INTERVAL_MS, PlaybackState, getBrowserAudioPlayer } from './audio-player';
 import { mediaPlayerAvailable, mediaPlayerCanSeek, mediaPlayerState } from './media-player-target';
@@ -59,10 +68,7 @@ interface CustomWindow extends Window {
  * attributes rather than in a list, so it is admitted on its domain.
  */
 function hasFeedAttribute(states: HomeAssistant['states'] | undefined, entityId: string): boolean {
-  if (entityId.startsWith('event.')) return true;
-
-  const attributes = states?.[entityId]?.attributes;
-  return Array.isArray(attributes?.entries || attributes?.events || attributes?.items);
+  return entityId.startsWith('event.') || feedEntries(states?.[entityId]) !== undefined;
 }
 
 /**
@@ -408,10 +414,6 @@ export class RssAccordion extends LitElement implements LovelaceCard {
     return true; // First render
   }
 
-  private _openBehavior(): 'none' | 'latest' | 'all' {
-    return this._config?.open_behavior || (this._config?.initial_open ? 'latest' : 'none');
-  }
-
   /**
    * Re-applies the expanded state after a re-render.
    *
@@ -430,7 +432,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
 
     this._syncTarget();
 
-    const openAll = this._openBehavior() === 'all';
+    const openAll = openBehavior(this._config) === 'all';
     this._pruneKeys();
     this._enforceSingleOpen();
 
@@ -473,7 +475,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
 
     // Not in firstUpdated: after an HA restart the feed can still be empty on the
     // first render, and the latest item has to open once the entries arrive.
-    if (this._openBehavior() === 'latest' && !this._latestOpened) {
+    if (openBehavior(this._config) === 'latest' && !this._latestOpened) {
       // A timeout of 0 lets the DOM settle before the panel is measured.
       setTimeout(() => {
         const firstItem = this.shadowRoot?.querySelector<HTMLDetailsElement>('.accordion-item');
@@ -525,7 +527,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
    * still see, and taking it away instead would be the visible surprise.
    */
   private _enforceSingleOpen(): void {
-    if (this._config.allow_multiple || this._openBehavior() === 'all' || this._openKeys.size <= 1) {
+    if (this._config.allow_multiple || openBehavior(this._config) === 'all' || this._openKeys.size <= 1) {
       return;
     }
 
@@ -586,8 +588,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
     const content = details.querySelector<HTMLElement>('.accordion-content');
     if (!content) return;
 
-    const openBehavior = this._config.open_behavior || (this._config.initial_open ? 'latest' : 'none');
-    if (!this._config.allow_multiple && openBehavior !== 'all') {
+    if (!this._config.allow_multiple && openBehavior(this._config) !== 'all') {
       this.shadowRoot?.querySelectorAll<HTMLDetailsElement>('.accordion-item[open]').forEach((openDetails) => {
         if (openDetails !== details) {
           this._closeAccordion(openDetails);
@@ -665,7 +666,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
   }
 
   private _playEpisode(item: FeedEntry, url: string): void {
-    const image = this._getItemImage(item);
+    const { image } = item;
     const track = {
       url,
       title: item.title?.trim() || localize(this.hass, 'component.rss-accordion.card.untitled'),
@@ -950,14 +951,10 @@ export class RssAccordion extends LitElement implements LovelaceCard {
         continue;
       }
 
-      // Arrays of entries might be in `entries`, `events`, or `items` depending on the integration
-      const entryArray = stateObj.attributes.entries || stateObj.attributes.events || stateObj.attributes.items;
-
-      if (entryArray && Array.isArray(entryArray)) {
-        let entries = [...((entryArray as FeedEntry[]) || [])];
-
+      const feed = feedEntries(stateObj);
+      if (feed) {
         // Ensure entries are sorted newest first BEFORE slicing!
-        entries.sort(compareItemsNewestFirst);
+        let entries = [...feed].sort(compareItemsNewestFirst);
 
         if (this._config.max_items_per_entity) {
           entries = entries.slice(0, this._config.max_items_per_entity);
@@ -1018,17 +1015,6 @@ export class RssAccordion extends LitElement implements LovelaceCard {
     } else {
       return itemSource ? itemSource : entityName;
     }
-  }
-
-  /**
-   * Extracts an image URL from a feed item, prioritizing dedicated fields
-   * over parsing HTML content.
-   * This card only considers the dedicated `image` field for the hero image.
-   * @param item The feed entry to process.
-   * @returns The found image URL, or undefined.
-   */
-  private _getItemImage(item: FeedEntry): string | undefined {
-    return item.image;
   }
 
   private _shouldRenderChannelInfo(channel: Record<string, unknown> | undefined): boolean {
@@ -1440,10 +1426,6 @@ export class RssAccordion extends LitElement implements LovelaceCard {
     `;
   }
 
-  private _hasFeedAttribute(entityId: string): boolean {
-    return hasFeedAttribute(this.hass.states, entityId);
-  }
-
   /**
    * Explains why there is nothing to show.
    *
@@ -1463,7 +1445,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
       </div>`;
     }
 
-    const withoutFeed = known.filter((entityId) => !this._hasFeedAttribute(entityId));
+    const withoutFeed = known.filter((entityId) => !hasFeedAttribute(this.hass.states, entityId));
     if (withoutFeed.length === known.length) {
       return html`<div class="card-content warning">
         ${localize(this.hass, 'component.rss-accordion.card.entity_no_feed', { entity: withoutFeed.join(', ') })}
