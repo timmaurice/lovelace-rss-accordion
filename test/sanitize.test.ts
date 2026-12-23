@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { isSafeUrl, sanitizeHtml } from '../src/sanitize';
 
 describe('sanitizeHtml', () => {
+  it('drops images on request, whatever their attributes contain', () => {
+    const html = '<p>Before<img alt="5 > 3" src="https://example.com/a.jpg">After</p>';
+    expect(sanitizeHtml(html, true)).toBe('<p>BeforeAfter</p>');
+    expect(sanitizeHtml(html)).toContain('<img');
+  });
+
   it('keeps allow-listed markup', () => {
     const result = sanitizeHtml('<p>Hello <strong>world</strong><br />again</p><ul><li>one</li></ul>');
     expect(result).toBe('<p>Hello <strong>world</strong><br>again</p><ul><li>one</li></ul>');

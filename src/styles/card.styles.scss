@@ -228,8 +228,12 @@ ha-card {
     }
 
     .bookmark-button {
+      background: none;
+      border: none;
       color: var(--accent-color);
       cursor: pointer;
+      font: inherit;
+      padding: 0;
     }
   }
 }

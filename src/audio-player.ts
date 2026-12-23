@@ -5,6 +5,7 @@ export interface AudioTrack {
   title: string;
   artist?: string;
   artwork?: string;
+  entityId?: string;
   storage: StorageHelper;
 }
 
@@ -88,7 +89,7 @@ export class BrowserAudioPlayer extends EventTarget {
 
   private _restoreProgress(): void {
     if (!this._track) return;
-    const progress = this._track.storage.getAudioProgress(this._track.url);
+    const progress = this._track.storage.getAudioProgress(this._track.url, this._track.entityId);
     if (progress && !progress.completed && progress.currentTime > 0) {
       this._audio.currentTime = progress.currentTime;
     }
@@ -102,28 +103,36 @@ export class BrowserAudioPlayer extends EventTarget {
     // Loading fires a timeupdate at 0 before the saved position is restored.
     if (this._audio.currentTime === 0) return;
 
-    const { storage, url } = this._track;
-    const progress = storage.getAudioProgress(url) || { currentTime: 0, completed: false };
+    const { storage, url, entityId } = this._track;
+    const progress = storage.getAudioProgress(url, entityId) || { currentTime: 0, completed: false };
     if (progress.completed) return;
 
-    storage.setAudioProgress(url, {
-      ...progress,
-      currentTime: this._audio.currentTime,
-      duration: this.state.duration || progress.duration,
-    });
+    storage.setAudioProgress(
+      url,
+      {
+        ...progress,
+        currentTime: this._audio.currentTime,
+        duration: this.state.duration || progress.duration,
+      },
+      entityId,
+    );
     this._lastSave = now;
   }
 
   private _markCompleted(): void {
     if (!this._track) return;
-    const { storage, url } = this._track;
-    const progress = storage.getAudioProgress(url) || { currentTime: 0, completed: false };
-    storage.setAudioProgress(url, {
-      ...progress,
-      currentTime: 0,
-      completed: true,
-      completedAt: new Date().toISOString(),
-    });
+    const { storage, url, entityId } = this._track;
+    const progress = storage.getAudioProgress(url, entityId) || { currentTime: 0, completed: false };
+    storage.setAudioProgress(
+      url,
+      {
+        ...progress,
+        currentTime: 0,
+        completed: true,
+        completedAt: new Date().toISOString(),
+      },
+      entityId,
+    );
   }
 
   private _updateMediaSession(): void {

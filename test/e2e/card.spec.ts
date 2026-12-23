@@ -62,6 +62,7 @@ test.beforeAll(async () => {
             title: 'E2E accordion',
             entity: FEED,
             show_channel_info: true,
+            show_bookmarks: true,
             // Nothing is expanded up front, so the expansion test below asserts
             // a state the card actually changed into.
             open_behavior: 'none',
@@ -144,6 +145,26 @@ test.describe('The card on a real dashboard', () => {
     // The other item is untouched: nothing opened it, and it is not the card's
     // "expand everything" mode.
     await expect(card.locator('.accordion-item').nth(1).locator('.accordion-content')).toBeHidden();
+  });
+
+  test('bookmarks an item with the keyboard, without opening it', async ({ page }) => {
+    // The star sits in a <summary>, which has key handling of its own; jsdom has neither.
+    await page.goto(`/${urlPath}/0`);
+    const first = page.locator('rss-accordion .accordion-item').first();
+    const star = first.getByRole('button', { name: 'Bookmark item' });
+    await expect(star).toHaveAttribute('aria-pressed', 'false', { timeout: 60_000 });
+
+    await first.locator('a.title-link').focus();
+    await page.keyboard.press('Tab');
+    await expect(star).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(star).toHaveAttribute('aria-pressed', 'true');
+    await expect(star.locator('ha-icon')).toHaveAttribute('icon', 'mdi:star');
+
+    await page.keyboard.press('Space');
+    await expect(star).toHaveAttribute('aria-pressed', 'false');
+    await expect(first).not.toHaveAttribute('open');
   });
 
   test('comes back after leaving the view and returning', async ({ page }) => {

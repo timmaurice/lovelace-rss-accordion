@@ -474,7 +474,7 @@ describe('RssAccordion', () => {
       hass.states['sensor.test_feed'] = feedWith({ audio: 'http://a.com/a.mp3' });
       element.hass = hass;
       element.setConfig(config);
-      new StorageHelper('sensor.test_feed').setAudioProgress('http://a.com/a.mp3', {
+      new StorageHelper(['sensor.test_feed']).setAudioProgress('http://a.com/a.mp3', {
         currentTime: 75,
         completed: false,
         duration: 3725,
@@ -534,6 +534,8 @@ describe('RssAccordion', () => {
 
       element.shadowRoot?.querySelector<HTMLButtonElement>('.audio-play')?.click();
       await element.updateComplete;
+      // A browser pauses the element before it reports the end.
+      audio.el.pause();
       audio.el.dispatchEvent(new Event('ended'));
       await element.updateComplete;
 
@@ -696,7 +698,7 @@ describe('RssAccordion', () => {
 
     beforeEach(() => {
       // Create an instance for test-side logic
-      storageHelper = new StorageHelper(config.entity || 'sensor.test_feed');
+      storageHelper = new StorageHelper(['sensor.test_feed']);
 
       // Mock StorageHelper for bookmarks
       bookmarksMock = {};
@@ -711,6 +713,7 @@ describe('RssAccordion', () => {
         } else {
           delete bookmarksMock[key];
         }
+        return true;
       });
       vi.spyOn(StorageHelper.prototype, 'getBookmarkedItems').mockImplementation(() => {
         return Object.values(bookmarksMock).map((itemStr) => JSON.parse(itemStr));
@@ -767,6 +770,28 @@ describe('RssAccordion', () => {
       expect(parsedItem.published).toBe(feedItem2.published);
       bookmarkIcon = element.shadowRoot?.querySelector<HTMLElement>('.bookmark-button')?.querySelector('ha-icon');
       expect(bookmarkIcon?.getAttribute('icon')).toBe('mdi:star');
+    });
+
+    it('should offer the star as a real button with its state', async () => {
+      await element.updateComplete;
+      const star = element.shadowRoot!.querySelector<HTMLElement>('.bookmark-button')!;
+      expect(star.tagName).toBe('BUTTON');
+      expect(star.getAttribute('aria-pressed')).toBe('false');
+
+      star.click();
+      await element.updateComplete;
+      expect(star.getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('should tell the user when a bookmark could not be saved', async () => {
+      vi.mocked(StorageHelper.prototype.setBookmark).mockReturnValue(false);
+      const notified = vi.fn();
+      element.addEventListener('hass-notification', (ev) => notified((ev as CustomEvent).detail.message));
+      await element.updateComplete;
+
+      element.shadowRoot!.querySelector<HTMLElement>('.bookmark-button')!.click();
+
+      expect(notified).toHaveBeenCalledWith(expect.stringContaining('Could not save the bookmark'));
     });
 
     it('should show a disabled filter button when there are no bookmarks, and enable it after bookmarking', async () => {
@@ -1530,6 +1555,7 @@ describe('RssAccordion', () => {
   describe('auto-refresh', () => {
     beforeEach(() => {
       vi.useFakeTimers();
+      hass.connection = { subscribeMessage: async () => async () => {} };
     });
 
     afterEach(() => {
@@ -1579,6 +1605,58 @@ describe('RssAccordion', () => {
       // fast-forward 30 minutes
       vi.advanceTimersByTime(30 * 60 * 1000);
 
+      expect(callServiceSpy).not.toHaveBeenCalled();
+    });
+
+    describe('with several screens', () => {
+      const MINUTE = 60_000;
+      let reported: number;
+      let callService: ReturnType<typeof vi.fn>;
+
+      beforeEach(async () => {
+        reported = 0;
+        // Home Assistant stamps last_reported on every update, also one that changes nothing.
+        callService = vi.fn(async () => void reported++);
+        const unsubscribe = vi.fn(async () => {});
+        const subscribeMessage = vi.fn(async (callback: (message: { result: string }) => void) => {
+          void Promise.resolve().then(() => callback({ result: `stamp ${reported}` }));
+          return unsubscribe;
+        });
+        element.hass = { ...hass, callService, connection: { subscribeMessage } } as unknown as HomeAssistant;
+        element.setConfig({ ...config, refresh_interval: 30 });
+        await element.updateComplete;
+      });
+
+      it('should refresh on every turn while nobody else does', async () => {
+        await vi.advanceTimersByTimeAsync(90 * MINUTE);
+        expect(callService).toHaveBeenCalledTimes(3);
+      });
+
+      it('should skip a turn when the feed was refreshed since the last one', async () => {
+        await vi.advanceTimersByTimeAsync(30 * MINUTE);
+        reported++; // another screen
+        await vi.advanceTimersByTimeAsync(30 * MINUTE);
+        expect(callService).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(30 * MINUTE);
+        expect(callService).toHaveBeenCalledTimes(2);
+      });
+
+      it('should not refresh in a hidden tab', async () => {
+        const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+        await vi.advanceTimersByTimeAsync(30 * MINUTE);
+        expect(callService).not.toHaveBeenCalled();
+        hidden.mockRestore();
+      });
+    });
+
+    it('should not start the timer before the card is on the page', () => {
+      const callServiceSpy = vi.fn();
+      const detached = document.createElement('rss-accordion') as RssAccordion;
+      detached.hass = { ...hass, callService: callServiceSpy };
+      detached.setConfig({ ...config, refresh_interval: 30 });
+
+      vi.advanceTimersByTime(30 * 60 * 1000);
       expect(callServiceSpy).not.toHaveBeenCalled();
     });
 
@@ -1986,6 +2064,22 @@ describe('RssAccordion', () => {
       document.body.appendChild(element);
     });
 
+    it('should move only the seek bar while an episode plays, not render the whole card', async () => {
+      playButtons()[0].click();
+      audio.setDuration(600);
+      await element.updateComplete;
+      const cardRender = vi.spyOn(element as unknown as { render(): unknown }, 'render');
+
+      for (let second = 1; second <= 10; second++) {
+        audio.advanceTo(second);
+        await element.updateComplete;
+      }
+
+      expect(element.shadowRoot!.querySelector('.audio-position')?.textContent).toBe('0:10');
+      expect(element.shadowRoot!.querySelector<HTMLInputElement>('.audio-seek')!.value).toBe('10');
+      expect(cardRender).not.toHaveBeenCalled();
+    });
+
     it('should seek from the seek bar and the skip buttons', async () => {
       playButtons()[0].click();
       audio.setDuration(600);
@@ -2114,7 +2208,7 @@ describe('RssAccordion', () => {
     });
 
     it('should seek to the saved position once the speaker has started', async () => {
-      new StorageHelper('sensor.test_feed').setAudioProgress(url, { currentTime: 120, completed: false });
+      new StorageHelper(['sensor.test_feed']).setAudioProgress(url, { currentTime: 120, completed: false });
 
       button('.audio-play').click();
       expect(callService).not.toHaveBeenCalledWith('media_player', 'media_seek', expect.anything());
@@ -2195,7 +2289,7 @@ describe('RssAccordion', () => {
         );
 
         vi.advanceTimersByTime(3000);
-        expect(new StorageHelper('sensor.test_feed').getAudioProgress(url)?.currentTime).toBeCloseTo(51, 0);
+        expect(new StorageHelper(['sensor.test_feed']).getAudioProgress(url)?.currentTime).toBeCloseTo(51, 0);
       } finally {
         vi.useRealTimers();
       }
@@ -2217,7 +2311,7 @@ describe('RssAccordion', () => {
         await setSpeaker(playing(1055, 300, Date.now()));
         vi.advanceTimersByTime(3000);
 
-        expect(new StorageHelper('sensor.test_feed').getAudioProgress(url)).toBeNull();
+        expect(new StorageHelper(['sensor.test_feed']).getAudioProgress(url)).toBeNull();
         expect(element.shadowRoot?.querySelector('.listened-icon')).toBeNull();
       } finally {
         vi.useRealTimers();
@@ -2232,7 +2326,7 @@ describe('RssAccordion', () => {
         await setSpeaker(playing(200, 300, before));
         vi.advanceTimersByTime(3000);
 
-        expect(new StorageHelper('sensor.test_feed').getAudioProgress(url)).toBeNull();
+        expect(new StorageHelper(['sensor.test_feed']).getAudioProgress(url)).toBeNull();
       } finally {
         vi.useRealTimers();
       }
@@ -2248,7 +2342,9 @@ describe('RssAccordion', () => {
         vi.advanceTimersByTime(6000);
         await element.updateComplete;
 
-        expect(new StorageHelper('sensor.test_feed').getAudioProgress(url)?.completed).toBe(true);
+        expect(element.shadowRoot?.querySelector('.listened-icon')).not.toBeNull();
+
+        expect(new StorageHelper(['sensor.test_feed']).getAudioProgress(url)?.completed).toBe(true);
       } finally {
         vi.useRealTimers();
       }
@@ -2648,18 +2744,40 @@ describe('RssAccordion', () => {
 
   describe('item keys', () => {
     // updated() used to skip an item whose key was falsy, which could not
-    // happen: the key is built by interpolation, so the emptiest entry there is
-    // still keys as "undefined|undefined". Pinning that here, because it is the
-    // reason that branch is gone.
+    // happen: the key is built by interpolation. Pinning that here, because it
+    // is the reason that branch is gone.
     it('are never empty, even for an entry with nothing to key on', () => {
-      const helper = new StorageHelper('sensor.test_feed');
+      const helper = new StorageHelper(['sensor.test_feed']);
 
       expect(helper.getBookmarkKey({} as unknown as Parameters<StorageHelper['getBookmarkKey']>[0])).toBe(
-        'undefined|undefined',
+        'undefined|undefined|undefined|',
       );
       expect(
         helper.getBookmarkKey({ link: 'https://example.com/a' } as Parameters<StorageHelper['getBookmarkKey']>[0]),
-      ).toBe('https://example.com/a|undefined');
+      ).toBe('https://example.com/a|undefined|undefined');
+    });
+
+    it('keep entries apart that have neither an id nor a date', async () => {
+      hass.states['sensor.test_feed'] = {
+        entity_id: 'sensor.test_feed',
+        state: 'ok',
+        attributes: {
+          items: [
+            { title: 'Road closed', summary: 'Main street' },
+            { title: 'Road closed', summary: 'Station road' },
+            { title: 'Status one', link: 'https://example.com/status' },
+            { title: 'Status two', link: 'https://example.com/status' },
+          ],
+        },
+      } as HassEntity;
+      element.hass = hass;
+      element.setConfig(config);
+      await element.updateComplete;
+
+      const titles = [...element.shadowRoot!.querySelectorAll('.accordion-item .title-link')].map((t) =>
+        t.textContent?.trim(),
+      );
+      expect(titles).toEqual(['Road closed', 'Road closed', 'Status one', 'Status two']);
     });
 
     it('keep entries apart that share a link and carry no published date', async () => {
@@ -2690,7 +2808,7 @@ describe('RssAccordion', () => {
 
     it('still find a bookmark saved under the old link|published key', () => {
       localStorage.clear();
-      const helper = new StorageHelper('sensor.test_feed');
+      const helper = new StorageHelper(['sensor.test_feed']);
       const item = { title: 'A', id: 'urn:a', link: 'https://example.com/a', published: '2023-01-01T10:00:00Z' };
       const legacyKey = 'rss-accordion-bookmark-sensor.test_feed-https://example.com/a|2023-01-01T10:00:00Z';
       localStorage.setItem(legacyKey, JSON.stringify(item));
@@ -3076,6 +3194,35 @@ describe('RssAccordion', () => {
 
       expect(editor.shadowRoot?.querySelector('.event-hint')).toBeNull();
       editor.remove();
+    });
+
+    it('offers and keeps the audio options of a feed that lists its episodes in `items`', async () => {
+      hass.states['sensor.feed'] = {
+        entity_id: 'sensor.feed',
+        state: '1',
+        attributes: { items: [{ title: 'Episode 1', audio: 'https://example.com/e1.mp3' }] },
+      } as HassEntity;
+
+      for (const feed of [{ entity: 'sensor.feed' }, { entities: ['sensor.feed'] }]) {
+        const editor = await renderEditor({
+          type: 'custom:rss-accordion',
+          ...feed,
+          audio_target: 'media_player.kitchen',
+        });
+
+        const switches = [...editor.shadowRoot!.querySelectorAll<HTMLElement & { configValue?: string }>('ha-switch')];
+        expect(switches.some((s) => s.configValue === 'show_audio_player')).toBe(true);
+
+        let changed: RssAccordionConfig | undefined;
+        editor.addEventListener('config-changed', (ev) => {
+          changed = (ev as CustomEvent<{ config: RssAccordionConfig }>).detail.config;
+        });
+        editor
+          .shadowRoot!.querySelector('ha-entity-picker')!
+          .dispatchEvent(new CustomEvent('value-changed', { detail: { value: 'sensor.feed' } }));
+        expect(changed?.audio_target).toBe('media_player.kitchen');
+        editor.remove();
+      }
     });
 
     it('offers and keeps the channel date when the channel carries only `updated`', async () => {

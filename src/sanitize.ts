@@ -170,8 +170,9 @@ function sanitizeAttributes(element: Element): void {
  * Walks a parsed subtree and applies the allow-list to every node.
  *
  * @param root The node whose children are sanitized in place.
+ * @param dropImages Whether images are removed as well.
  */
-function sanitizeNode(root: Node): void {
+function sanitizeNode(root: Node, dropImages: boolean): void {
   for (const child of [...root.childNodes]) {
     if (child.nodeType === Node.TEXT_NODE) continue;
 
@@ -184,12 +185,12 @@ function sanitizeNode(root: Node): void {
     const element = child as Element;
     const tag = element.tagName.toLowerCase();
 
-    if (DROPPED_TAGS.has(tag)) {
+    if (DROPPED_TAGS.has(tag) || (dropImages && tag === 'img')) {
       element.remove();
       continue;
     }
 
-    sanitizeNode(element);
+    sanitizeNode(element, dropImages);
 
     if (!ALLOWED_TAGS.has(tag)) {
       // Unknown but harmless wrapper: keep the text, drop the element.
@@ -208,12 +209,13 @@ function sanitizeNode(root: Node): void {
  * the string is re-serialized from a parsed document.
  *
  * @param html The untrusted HTML string.
+ * @param dropImages Whether to remove images, for a caller that shows the picture itself.
  * @returns HTML containing only allow-listed tags and attributes.
  */
-export function sanitizeHtml(html: string | undefined | null): string {
+export function sanitizeHtml(html: string | undefined | null, dropImages = false): string {
   if (!html) return '';
 
   const parsed = new DOMParser().parseFromString(String(html), 'text/html');
-  sanitizeNode(parsed.body);
+  sanitizeNode(parsed.body, dropImages);
   return parsed.body.innerHTML;
 }

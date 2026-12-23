@@ -61,6 +61,7 @@
     "channel_image_alt": "Kanalaren irudia",
     "add_bookmark": "Gehitu laster-marketara",
     "remove_bookmark": "Kendu laster-marketatik",
+    "bookmark_failed": "Ezin izan da laster-marka gorde: nabigatzailearen biltegiratzea beteta edo blokeatuta dago.",
     "show_bookmarked": "Erakutsi laster-marketan gordetakoak",
     "no_bookmarks_yet_tooltip": "Gehitu elementu bat laster-marketara iragazki hau gaitzeko",
     "source": "Iturria",

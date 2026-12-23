@@ -26,6 +26,12 @@ export interface HomeAssistant {
     version?: string;
   };
   callWS: <T>(message: { type: string; [key: string]: unknown }) => Promise<T>;
+  connection: {
+    subscribeMessage: <T>(
+      callback: (message: T) => void,
+      message: { type: string; [key: string]: unknown },
+    ) => Promise<() => Promise<void>>;
+  };
   callService: (
     domain: string,
     service: string,
