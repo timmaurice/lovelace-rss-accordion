@@ -1,4 +1,4 @@
-import { LitElement, TemplateResult, html, css, unsafeCSS } from 'lit';
+import { LitElement, TemplateResult, html, css, render, unsafeCSS } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -459,6 +459,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
     // there is not even any DOM to re-apply state to.
     if (!this._config) return;
 
+    this._renderAudio();
     this._syncTarget();
 
     const openAll = openBehavior(this._config) === 'all';
@@ -644,11 +645,13 @@ export class RssAccordion extends LitElement implements LovelaceCard {
 
   private readonly _onPlayerChange = (): void => {
     if (this._config?.audio_target) return;
-    const url = getBrowserAudioPlayer().state.url;
+    const { url, playing } = getBrowserAudioPlayer().state;
     const previous = this._lastPlayerUrl;
     this._lastPlayerUrl = url;
     if ((url && this._renderedAudioUrls.has(url)) || (previous && this._renderedAudioUrls.has(previous))) {
-      this.requestUpdate();
+      // A running episode reports several times a second, and only its own controls move.
+      if (playing && url === previous) this._renderAudio(url);
+      else this.requestUpdate();
     }
   };
 
@@ -821,7 +824,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
     if (this._targetTicker !== undefined) return;
     this._targetTicker = window.setInterval(() => {
       this._saveTargetProgress();
-      this.requestUpdate();
+      this._renderAudio(mediaPlayerState(this._targetStateObj()).url);
     }, 1000);
   }
 
@@ -877,6 +880,20 @@ export class RssAccordion extends LitElement implements LovelaceCard {
         entityId,
       );
     }
+  }
+
+  /**
+   * Renders the audio controls into their containers. They are kept out of the card's own
+   * template so that playback can move the seek bar without rebuilding every entry.
+   * @param onlyUrl Limits the update to one episode.
+   */
+  private _renderAudio(onlyUrl?: string): void {
+    this.shadowRoot
+      ?.querySelectorAll<HTMLElement & { item: FeedEntry }>('.audio-player-container')
+      .forEach((container) => {
+        const url = container.item.audio as string;
+        if (!onlyUrl || url === onlyUrl) render(this._renderAudioControls(container.item, url), container);
+      });
   }
 
   private _renderAudioControls(item: FeedEntry, url: string): TemplateResult {
@@ -945,6 +962,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
       }
     `;
   }
+
   private _toggleBookmark(e: Event, item: FeedEntry): void {
     e.stopPropagation();
     e.preventDefault();
@@ -1362,9 +1380,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
           }
           ${
             this._config.show_audio_player !== false && item.audio
-              ? html`
-                  <div class="audio-player-container">${this._renderAudioControls(item, audioUrlString as string)}</div>
-                `
+              ? html`<div class="audio-player-container" .item=${item}></div>`
               : ''
           }
           ${

@@ -534,6 +534,8 @@ describe('RssAccordion', () => {
 
       element.shadowRoot?.querySelector<HTMLButtonElement>('.audio-play')?.click();
       await element.updateComplete;
+      // A browser pauses the element before it reports the end.
+      audio.el.pause();
       audio.el.dispatchEvent(new Event('ended'));
       await element.updateComplete;
 
@@ -2060,6 +2062,22 @@ describe('RssAccordion', () => {
 
       expect(update).not.toHaveBeenCalled();
       document.body.appendChild(element);
+    });
+
+    it('should move only the seek bar while an episode plays, not render the whole card', async () => {
+      playButtons()[0].click();
+      audio.setDuration(600);
+      await element.updateComplete;
+      const cardRender = vi.spyOn(element as unknown as { render(): unknown }, 'render');
+
+      for (let second = 1; second <= 10; second++) {
+        audio.advanceTo(second);
+        await element.updateComplete;
+      }
+
+      expect(element.shadowRoot!.querySelector('.audio-position')?.textContent).toBe('0:10');
+      expect(element.shadowRoot!.querySelector<HTMLInputElement>('.audio-seek')!.value).toBe('10');
+      expect(cardRender).not.toHaveBeenCalled();
     });
 
     it('should seek from the seek bar and the skip buttons', async () => {
