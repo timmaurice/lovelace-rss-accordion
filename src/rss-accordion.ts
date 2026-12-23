@@ -18,6 +18,7 @@ import { isSafeUrl, sanitizeHtml } from './sanitize';
 import {
   compareItemsNewestFirst,
   feedEntries,
+  fireEvent,
   formatDate,
   formatDuration,
   hasReadableText,
@@ -139,7 +140,8 @@ export class RssAccordion extends LitElement implements LovelaceCard {
   @state() private _entities: string[] = [];
   @state() private _scrub?: { url: string; value: number };
   private _resizeObserver?: ResizeObserver;
-  private _renderedAudioUrls = new Set<string>();
+  /** The audio URLs on screen, with the feed each belongs to. */
+  private _renderedAudioUrls = new Map<string, string | undefined>();
   private _targetTicker?: number;
   private _lastTargetSave?: number;
   private _pendingTargetSeek?: { url: string; position: number; until: number };
@@ -177,8 +179,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
       this._entities = [];
     }
 
-    const uniqueId = this._entities.slice().sort().join(',');
-    this._storageHelper = new StorageHelper(uniqueId);
+    this._storageHelper = new StorageHelper(this._entities);
 
     this._startRefreshTimer();
   }
@@ -466,9 +467,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
 
     this.shadowRoot?.querySelectorAll<HTMLDetailsElement>('.accordion-item').forEach((details) => {
       // Every item carries a data-key, and getBookmarkKey never answers with an
-      // empty string - an entry with neither a link nor a published date keys
-      // as "undefined|undefined". So this narrows the type and nothing else;
-      // the falsy check it replaces could not fire.
+      // empty string, so this narrows the type and nothing else.
       const key = details.dataset.key;
       if (key === undefined) return;
 
@@ -658,7 +657,10 @@ export class RssAccordion extends LitElement implements LovelaceCard {
     return target ? this.hass?.states[target] : undefined;
   }
 
-  private _playbackFor(url: string): PlaybackState & { active: boolean; canSeek: boolean; available: boolean } {
+  private _playbackFor(
+    url: string,
+    entityId?: string,
+  ): PlaybackState & { active: boolean; canSeek: boolean; available: boolean } {
     const target = this._config.audio_target;
     const stateObj = this._targetStateObj();
     const current = target ? mediaPlayerState(stateObj) : getBrowserAudioPlayer().state;
@@ -673,7 +675,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
       };
     }
 
-    const progress = this._storageHelper.getAudioProgress(url);
+    const progress = this._storageHelper.getAudioProgress(url, entityId);
     return {
       url,
       playing: false,
@@ -701,6 +703,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
       artist: this._getItemSourceName(item) || undefined,
       artwork: isSafeUrl(image, true) ? image : undefined,
       storage: this._storageHelper,
+      entityId: item.source_entity_id,
     };
 
     if (!this._config.audio_target) {
@@ -715,7 +718,7 @@ export class RssAccordion extends LitElement implements LovelaceCard {
     }
 
     // Seek once the speaker reports the episode as playing.
-    const progress = this._storageHelper.getAudioProgress(url);
+    const progress = this._storageHelper.getAudioProgress(url, item.source_entity_id);
     this._pendingTargetSeek =
       progress && !progress.completed && progress.currentTime > 0
         ? { url, position: progress.currentTime, until: Date.now() + 30_000 }
@@ -849,30 +852,37 @@ export class RssAccordion extends LitElement implements LovelaceCard {
     if (this._lastTargetSave !== undefined && now - this._lastTargetSave <= PROGRESS_SAVE_INTERVAL_MS) return;
     this._lastTargetSave = now;
 
-    const progress = this._storageHelper.getAudioProgress(url) || { currentTime: 0, completed: false };
+    const entityId = this._renderedAudioUrls.get(url);
+    const progress = this._storageHelper.getAudioProgress(url, entityId) || { currentTime: 0, completed: false };
     if (progress.completed) return;
 
     if (atEnd && this._targetSeenMidway.has(url)) {
-      this._storageHelper.setAudioProgress(url, {
-        ...progress,
-        currentTime: 0,
-        completed: true,
-        completedAt: new Date().toISOString(),
-        duration: current.duration,
-      });
+      this._storageHelper.setAudioProgress(
+        url,
+        {
+          ...progress,
+          currentTime: 0,
+          completed: true,
+          completedAt: new Date().toISOString(),
+          duration: current.duration,
+        },
+        entityId,
+      );
+      // For the "listened" icon, which sits outside the audio controls.
+      this.requestUpdate();
     } else if (!atEnd && current.position > 0) {
-      this._storageHelper.setAudioProgress(url, {
-        ...progress,
-        currentTime: current.position,
-        duration: current.duration || progress.duration,
-      });
+      this._storageHelper.setAudioProgress(
+        url,
+        { ...progress, currentTime: current.position, duration: current.duration || progress.duration },
+        entityId,
+      );
     }
   }
 
   private _renderAudioControls(item: FeedEntry, url: string): TemplateResult {
     const t = (key: string, args?: Record<string, string>): string =>
       localize(this.hass, `component.rss-accordion.card.${key}`, args);
-    const playback = this._playbackFor(url);
+    const playback = this._playbackFor(url, item.source_entity_id);
     const position = this._scrub?.url === url ? this._scrub.value : playback.position;
     const target = this._config.audio_target;
     const targetName = target ? this._getEntityName(target) : target;
@@ -940,7 +950,11 @@ export class RssAccordion extends LitElement implements LovelaceCard {
     e.preventDefault();
 
     const isBookmarked = this._storageHelper.isBookmarked(item);
-    this._storageHelper.setBookmark(item, !isBookmarked);
+    if (!this._storageHelper.setBookmark(item, !isBookmarked)) {
+      fireEvent(this, 'hass-notification', {
+        message: localize(this.hass, 'component.rss-accordion.card.bookmark_failed'),
+      });
+    }
     this.requestUpdate();
   }
 
@@ -1246,9 +1260,11 @@ export class RssAccordion extends LitElement implements LovelaceCard {
 
     const audioUrlString = item.audio as string | undefined;
     if (audioUrlString && this._config.show_audio_player !== false) {
-      this._renderedAudioUrls.add(audioUrlString);
+      this._renderedAudioUrls.set(audioUrlString, item.source_entity_id);
     }
-    const audioProgress = audioUrlString ? this._storageHelper.getAudioProgress(audioUrlString) : null;
+    const audioProgress = audioUrlString
+      ? this._storageHelper.getAudioProgress(audioUrlString, item.source_entity_id)
+      : null;
     const isCompleted = audioProgress?.completed ?? false;
 
     let listenedTooltip = localize(this.hass, 'component.rss-accordion.card.listened');

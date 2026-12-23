@@ -24,7 +24,7 @@ A custom Lovelace card for Home Assistant to display RSS feed items from a senso
 - **Recent Item Indicator**: A "NEW" pill highlights recent articles, with a configurable duration.
 - **Read/Unread Tracking**: Visited article links are greyed out, making it easy to see what you've already read.
 - **Hero Images**: Automatically displays a hero image if provided in the feed, and hides duplicate images from the summary to keep the layout clean.
-- **Persistent Bookmarking**: Star your favorite items to save them permanently in your browser. Bookmarked items will remain visible even after they disappear from the live RSS feed.
+- **Persistent Bookmarking**: Star your favorite items to save them permanently in your browser. Bookmarked items will remain visible even after they disappear from the live RSS feed. Bookmarks and listening progress belong to the feed, so they stay when you add or remove other feeds, and cards that show the same feed share them.
 
 ### Podcast & Audio Features
 

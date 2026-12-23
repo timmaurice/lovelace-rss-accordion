@@ -474,7 +474,7 @@ describe('RssAccordion', () => {
       hass.states['sensor.test_feed'] = feedWith({ audio: 'http://a.com/a.mp3' });
       element.hass = hass;
       element.setConfig(config);
-      new StorageHelper('sensor.test_feed').setAudioProgress('http://a.com/a.mp3', {
+      new StorageHelper(['sensor.test_feed']).setAudioProgress('http://a.com/a.mp3', {
         currentTime: 75,
         completed: false,
         duration: 3725,
@@ -696,7 +696,7 @@ describe('RssAccordion', () => {
 
     beforeEach(() => {
       // Create an instance for test-side logic
-      storageHelper = new StorageHelper(config.entity || 'sensor.test_feed');
+      storageHelper = new StorageHelper(['sensor.test_feed']);
 
       // Mock StorageHelper for bookmarks
       bookmarksMock = {};
@@ -711,6 +711,7 @@ describe('RssAccordion', () => {
         } else {
           delete bookmarksMock[key];
         }
+        return true;
       });
       vi.spyOn(StorageHelper.prototype, 'getBookmarkedItems').mockImplementation(() => {
         return Object.values(bookmarksMock).map((itemStr) => JSON.parse(itemStr));
@@ -2167,7 +2168,7 @@ describe('RssAccordion', () => {
     });
 
     it('should seek to the saved position once the speaker has started', async () => {
-      new StorageHelper('sensor.test_feed').setAudioProgress(url, { currentTime: 120, completed: false });
+      new StorageHelper(['sensor.test_feed']).setAudioProgress(url, { currentTime: 120, completed: false });
 
       button('.audio-play').click();
       expect(callService).not.toHaveBeenCalledWith('media_player', 'media_seek', expect.anything());
@@ -2248,7 +2249,7 @@ describe('RssAccordion', () => {
         );
 
         vi.advanceTimersByTime(3000);
-        expect(new StorageHelper('sensor.test_feed').getAudioProgress(url)?.currentTime).toBeCloseTo(51, 0);
+        expect(new StorageHelper(['sensor.test_feed']).getAudioProgress(url)?.currentTime).toBeCloseTo(51, 0);
       } finally {
         vi.useRealTimers();
       }
@@ -2270,7 +2271,7 @@ describe('RssAccordion', () => {
         await setSpeaker(playing(1055, 300, Date.now()));
         vi.advanceTimersByTime(3000);
 
-        expect(new StorageHelper('sensor.test_feed').getAudioProgress(url)).toBeNull();
+        expect(new StorageHelper(['sensor.test_feed']).getAudioProgress(url)).toBeNull();
         expect(element.shadowRoot?.querySelector('.listened-icon')).toBeNull();
       } finally {
         vi.useRealTimers();
@@ -2285,7 +2286,7 @@ describe('RssAccordion', () => {
         await setSpeaker(playing(200, 300, before));
         vi.advanceTimersByTime(3000);
 
-        expect(new StorageHelper('sensor.test_feed').getAudioProgress(url)).toBeNull();
+        expect(new StorageHelper(['sensor.test_feed']).getAudioProgress(url)).toBeNull();
       } finally {
         vi.useRealTimers();
       }
@@ -2301,7 +2302,9 @@ describe('RssAccordion', () => {
         vi.advanceTimersByTime(6000);
         await element.updateComplete;
 
-        expect(new StorageHelper('sensor.test_feed').getAudioProgress(url)?.completed).toBe(true);
+        expect(element.shadowRoot?.querySelector('.listened-icon')).not.toBeNull();
+
+        expect(new StorageHelper(['sensor.test_feed']).getAudioProgress(url)?.completed).toBe(true);
       } finally {
         vi.useRealTimers();
       }
@@ -2701,18 +2704,40 @@ describe('RssAccordion', () => {
 
   describe('item keys', () => {
     // updated() used to skip an item whose key was falsy, which could not
-    // happen: the key is built by interpolation, so the emptiest entry there is
-    // still keys as "undefined|undefined". Pinning that here, because it is the
-    // reason that branch is gone.
+    // happen: the key is built by interpolation. Pinning that here, because it
+    // is the reason that branch is gone.
     it('are never empty, even for an entry with nothing to key on', () => {
-      const helper = new StorageHelper('sensor.test_feed');
+      const helper = new StorageHelper(['sensor.test_feed']);
 
       expect(helper.getBookmarkKey({} as unknown as Parameters<StorageHelper['getBookmarkKey']>[0])).toBe(
-        'undefined|undefined',
+        'undefined|undefined|undefined|',
       );
       expect(
         helper.getBookmarkKey({ link: 'https://example.com/a' } as Parameters<StorageHelper['getBookmarkKey']>[0]),
-      ).toBe('https://example.com/a|undefined');
+      ).toBe('https://example.com/a|undefined|undefined');
+    });
+
+    it('keep entries apart that have neither an id nor a date', async () => {
+      hass.states['sensor.test_feed'] = {
+        entity_id: 'sensor.test_feed',
+        state: 'ok',
+        attributes: {
+          items: [
+            { title: 'Road closed', summary: 'Main street' },
+            { title: 'Road closed', summary: 'Station road' },
+            { title: 'Status one', link: 'https://example.com/status' },
+            { title: 'Status two', link: 'https://example.com/status' },
+          ],
+        },
+      } as HassEntity;
+      element.hass = hass;
+      element.setConfig(config);
+      await element.updateComplete;
+
+      const titles = [...element.shadowRoot!.querySelectorAll('.accordion-item .title-link')].map((t) =>
+        t.textContent?.trim(),
+      );
+      expect(titles).toEqual(['Road closed', 'Road closed', 'Status one', 'Status two']);
     });
 
     it('keep entries apart that share a link and carry no published date', async () => {
@@ -2743,7 +2768,7 @@ describe('RssAccordion', () => {
 
     it('still find a bookmark saved under the old link|published key', () => {
       localStorage.clear();
-      const helper = new StorageHelper('sensor.test_feed');
+      const helper = new StorageHelper(['sensor.test_feed']);
       const item = { title: 'A', id: 'urn:a', link: 'https://example.com/a', published: '2023-01-01T10:00:00Z' };
       const legacyKey = 'rss-accordion-bookmark-sensor.test_feed-https://example.com/a|2023-01-01T10:00:00Z';
       localStorage.setItem(legacyKey, JSON.stringify(item));

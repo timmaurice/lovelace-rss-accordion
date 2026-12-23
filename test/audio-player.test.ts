@@ -18,7 +18,7 @@ describe('BrowserAudioPlayer', () => {
     localStorage.clear();
     audio = createFakeAudio();
     player = new BrowserAudioPlayer(audio.el);
-    storage = new StorageHelper('sensor.test_feed');
+    storage = new StorageHelper(['sensor.test_feed']);
   });
 
   afterEach(() => {

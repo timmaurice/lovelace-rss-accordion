@@ -61,6 +61,7 @@
     "channel_image_alt": "Imagen del canal",
     "add_bookmark": "Añadir a marcadores",
     "remove_bookmark": "Quitar de marcadores",
+    "bookmark_failed": "No se pudo guardar el marcador: el almacenamiento del navegador está lleno o bloqueado.",
     "show_bookmarked": "Mostrar elementos guardados",
     "no_bookmarks_yet_tooltip": "Añade un elemento a marcadores para activar este filtro",
     "source": "Fuente",
